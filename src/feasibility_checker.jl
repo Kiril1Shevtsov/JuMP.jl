@@ -26,6 +26,8 @@ Euclidean distance in the corresponding set.
    will be thrown.
  * If no point is provided, the primal solution from the last time the model was
    solved is used.
+ * If a computed distance is NaN, a `DomainError` is thrown rather than
+   returning a report that omits the constraint.
 
 ## Example
 
@@ -112,6 +114,9 @@ function primal_feasibility_report(
     atol::T = zero(T),
     skip_missing::Bool = false,
 ) where {T}
+    if isnan(atol)
+        throw(ArgumentError("The feasibility tolerance `atol` cannot be NaN."))
+    end
     if skip_missing && num_nonlinear_constraints(model) > 0
         error(
             """
@@ -147,6 +152,13 @@ function primal_feasibility_report(
     return violated_constraints
 end
 
+function _is_primal_violation(distance, atol)
+    if isnan(distance)
+        throw(DomainError(distance, "The distance to the constraint set is NaN."))
+    end
+    return distance > atol
+end
+
 function _add_infeasible_constraints(
     model::GenericModel{T},
     ::Type{F},
@@ -157,7 +169,8 @@ function _add_infeasible_constraints(
 ) where {T,F,S}
     for con in all_constraints(model, F, S)
         obj = constraint_object(con)
-        if (d = _distance_to_set(point_f, obj.func, obj.set, T)) > atol
+        d = _distance_to_set(point_f, obj.func, obj.set, T)
+        if _is_primal_violation(d, atol)
             violated_constraints[con] = d
         end
     end
@@ -175,7 +188,8 @@ function _add_infeasible_nonlinear_constraints(
     g = zeros(T, num_nonlinear_constraints(model))
     MOI.eval_constraint(evaluator, g, point_f.(all_variables(model)))
     for (i, (index, constraint)) in enumerate(evaluator.model.constraints)
-        if (d = MOI.Utilities.distance_to_set(g[i], constraint.set)) > atol
+        d = MOI.Utilities.distance_to_set(g[i], constraint.set)
+        if _is_primal_violation(d, atol)
             cref = ConstraintRef(model, index, ScalarShape())
             violated_constraints[cref] = d
         end

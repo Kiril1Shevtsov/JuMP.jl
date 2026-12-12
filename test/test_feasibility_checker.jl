@@ -313,4 +313,57 @@ function test_complex_primal_feasibility_report_vector()
     return
 end
 
+function test_primal_feasibility_report_nan_nonlinear()
+    for legacy in (false, true)
+        model = Model()
+        @variable(model, x)
+        @variable(model, y)
+        c = if legacy
+            @NLconstraint(model, x / y == 1.0)
+        else
+            @constraint(model, x / y == 1.0)
+        end
+        @test_throws(
+            DomainError,
+            primal_feasibility_report(model, Dict(x => 0.0, y => 0.0)),
+        )
+        @test isempty(primal_feasibility_report(model, Dict(x => 2.0, y => 2.0)))
+        report = primal_feasibility_report(model, Dict(x => 3.0, y => 2.0))
+        @test report[c] == 0.5
+    end
+    return
+end
+
+function test_primal_feasibility_report_nan_scalar()
+    model = Model()
+    @variable(model, x <= 1)
+    @test_throws(DomainError, primal_feasibility_report(model, Dict(x => NaN)))
+    @test primal_feasibility_report(model, Dict(x => Inf))[UpperBoundRef(x)] ==
+          Inf
+    @test isempty(primal_feasibility_report(model, Dict(x => 1.0)))
+    @test_throws(
+        ArgumentError,
+        primal_feasibility_report(model, Dict(x => 2.0); atol = NaN),
+    )
+    return
+end
+
+function test_primal_feasibility_report_nan_vector()
+    model = Model()
+    @variable(model, t)
+    @variable(model, x)
+    c = @constraint(model, [t, x] in SecondOrderCone())
+    @test_throws(
+        DomainError,
+        primal_feasibility_report(model, Dict(t => NaN, x => 1.0)),
+    )
+    @test isempty(
+        primal_feasibility_report(model, Dict(t => NaN); skip_missing = true),
+    )
+    @test isempty(primal_feasibility_report(model, Dict(t => 3.0, x => 1.0)))
+    report = primal_feasibility_report(model, Dict(t => 1.0, x => 3.0))
+    @test report[c] ≈ sqrt(2.0)
+    return
+end
+
 end  # module
